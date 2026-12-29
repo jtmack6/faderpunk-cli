@@ -1,6 +1,6 @@
 mod display;
 mod protocol;
-mod usb;
+mod transport;
 
 use std::io::{Write, BufRead};
 
@@ -9,7 +9,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 
 use protocol::{ConfigMsgIn, ConfigMsgOut, Param, Value, APP_MAX_PARAMS, GLOBAL_CHANNELS};
-use usb::FaderpunkDevice;
+use transport::FaderpunkDevice;
 
 #[derive(Parser)]
 #[command(name = "fp", about = "CLI tool for the Faderpunk controller")]
@@ -234,7 +234,7 @@ async fn cmd_complete(what: CompleteTarget) -> Result<()> {
         CompleteTarget::Apps => {
             let responses = dev.send_receive_batch(&ConfigMsgIn::GetAllApps).await?;
             for resp in responses {
-                if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, desc, _, _, _)) = resp {
+                if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, desc, _, _, _, _)) = resp {
                     // Tab-separated: value\tdescription (fish format)
                     println!("{}\t[{}] {} ch — {}", name, app_id, channels, desc);
                 }
@@ -323,7 +323,7 @@ async fn cmd_status() -> Result<()> {
     let app_info = fetch_app_info(&mut dev).await?;
 
     let layout_resp = dev.send_receive(&ConfigMsgIn::GetLayout).await?;
-    if let ConfigMsgOut::Layout(layout) = layout_resp {
+    if let ConfigMsgOut::Layout { layout, .. } = layout_resp {
         display::print_layout(&layout, Some(&app_info));
     }
 
@@ -337,7 +337,7 @@ async fn fetch_app_info(dev: &mut FaderpunkDevice) -> Result<Vec<display::AppInf
     let responses = dev.send_receive_batch(&ConfigMsgIn::GetAllApps).await?;
     let mut info = Vec::new();
     for resp in responses {
-        if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, _, color, icon, params)) = resp {
+        if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, _, color, icon, params, _)) = resp {
             info.push(display::AppInfo {
                 app_id,
                 channels,
@@ -409,7 +409,7 @@ fn find_entry_at_slot(entries: &[display::LayoutEntry], slot: u8) -> Option<&dis
 async fn fetch_layout(dev: &mut FaderpunkDevice) -> Result<protocol::Layout> {
     let resp = dev.send_receive(&ConfigMsgIn::GetLayout).await?;
     match resp {
-        ConfigMsgOut::Layout(layout) => Ok(layout),
+        ConfigMsgOut::Layout { layout, .. } => Ok(layout),
         _ => anyhow::bail!("Unexpected response for Layout"),
     }
 }
@@ -418,7 +418,7 @@ async fn fetch_layout(dev: &mut FaderpunkDevice) -> Result<protocol::Layout> {
 async fn send_layout(dev: &mut FaderpunkDevice, layout: protocol::Layout) -> Result<protocol::Layout> {
     let resp = dev.send_receive(&ConfigMsgIn::SetLayout(layout)).await?;
     match resp {
-        ConfigMsgOut::Layout(validated) => Ok(validated),
+        ConfigMsgOut::Layout { layout, .. } => Ok(layout),
         _ => anyhow::bail!("Unexpected response for SetLayout"),
     }
 }
@@ -478,7 +478,7 @@ async fn cmd_apps() -> Result<()> {
 
     let mut apps = Vec::new();
     for resp in responses {
-        if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, desc, color, icon, _)) = resp {
+        if let ConfigMsgOut::AppConfig(app_id, channels, (_, name, desc, color, icon, _, _)) = resp {
             apps.push((app_id, channels, name, desc, color, icon));
         }
     }
@@ -1132,6 +1132,8 @@ async fn cmd_config(action: ConfigAction) -> Result<()> {
         }
         ConfigAction::Clocksrc { source } => {
             let src = match source.to_lowercase().replace(['-', '_'], "").as_str() {
+                "auto" => protocol::ClockSrc::Auto,
+                "analog" => protocol::ClockSrc::Analog,
                 "internal" => protocol::ClockSrc::Internal,
                 "midiusb" | "usb" => protocol::ClockSrc::MidiUsb,
                 "midiin" | "din" => protocol::ClockSrc::MidiIn,
@@ -1140,7 +1142,7 @@ async fn cmd_config(action: ConfigAction) -> Result<()> {
                 "cube" => protocol::ClockSrc::Cube,
                 "none" | "off" => protocol::ClockSrc::None,
                 _ => anyhow::bail!(
-                    "Unknown clock source: {} (use: internal, midiusb, midiin, atom, meteor, cube, none)",
+                    "Unknown clock source: {} (use: auto, analog, internal, midiusb, midiin, atom, meteor, cube, none)",
                     source
                 ),
             };
@@ -1169,7 +1171,7 @@ async fn cmd_save(path: &str) -> Result<()> {
         _ => anyhow::bail!("Unexpected response for GlobalConfig"),
     };
     let layout = match layout_resp {
-        ConfigMsgOut::Layout(l) => l,
+        ConfigMsgOut::Layout { layout, .. } => layout,
         _ => anyhow::bail!("Unexpected response for Layout"),
     };
 
@@ -1198,7 +1200,7 @@ async fn cmd_load(path: &str) -> Result<()> {
     if let Some(layout_val) = snapshot.get("layout") {
         let layout: protocol::Layout = serde_json::from_value(layout_val.clone())?;
         let resp = dev.send_receive(&ConfigMsgIn::SetLayout(layout)).await?;
-        if let ConfigMsgOut::Layout(_) = resp {
+        if let ConfigMsgOut::Layout { .. } = resp {
             println!("Layout applied.");
         }
     }

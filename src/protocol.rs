@@ -24,6 +24,8 @@ pub enum ClockSrc {
     Internal,
     MidiIn,
     MidiUsb,
+    Auto,
+    Analog,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +69,10 @@ pub enum AuxJackMode {
     None,
     ClockOut(ClockDivision),
     ResetOut,
+    RunGateOut,
+    RunGateIn,
+    ClockIn(u8), // ppqn
+    ResetIn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,6 +117,7 @@ pub enum Curve {
     Linear,
     Logarithmic,
     Exponential,
+    Deadzone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -162,6 +169,7 @@ pub enum AppIcon {
     NoteGrid,
     KnobRound,
     Stereo,
+    Sift,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -189,6 +197,7 @@ pub enum MidiMode {
 pub enum VoltPerOct {
     Standard,
     Buchla,
+    Custom(u8),
 }
 
 // ── Newtype wrappers ──
@@ -237,6 +246,11 @@ pub struct QuantizerConfig {
     pub tonic: Note,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CustomVoOctCurve {
+    pub counts_per_oct: u16,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GlobalConfig {
     pub aux: [AuxJackMode; 3],
@@ -246,6 +260,9 @@ pub struct GlobalConfig {
     pub midi: MidiConfig,
     pub quantizer: QuantizerConfig,
     pub takeover_mode: TakeoverMode,
+    pub custom_voct_curves: [CustomVoOctCurve; 4],
+    pub scene_scale: bool,
+    pub scene_clock: bool,
 }
 
 // Layout: array of 16 slots, each optionally (app_id, channels, layout_id)
@@ -278,6 +295,13 @@ pub enum Param {
     MidiOut,
     MidiNrpn,
     VoltPerOct,
+}
+
+// Per-param visibility condition (configurator hint; unused by the CLI)
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ShowIf {
+    pub param: u8,
+    pub mask: u32,
 }
 
 // Value is the actual parameter value — sent and received
@@ -323,6 +347,7 @@ pub enum ConfigMsgIn {
         values: [Option<Value>; APP_MAX_PARAMS],
     },
     FactoryReset,
+    GetVersion,
 }
 
 // Device → Host
@@ -334,9 +359,14 @@ pub enum ConfigMsgOut {
     BatchMsgStart(usize),
     BatchMsgEnd,
     GlobalConfig(GlobalConfig),
-    Layout(Layout),
-    // (app_id, channels, (param_count, name, description, color, icon, params))
-    AppConfig(u8, usize, (usize, String, String, Color, AppIcon, Vec<Param>)),
+    Layout { layout: Layout, rebooting: bool },
+    // (app_id, channels, (param_count, name, description, color, icon, params, show_if))
+    AppConfig(
+        u8,
+        usize,
+        (usize, String, String, Color, AppIcon, Vec<Param>, Vec<Option<ShowIf>>),
+    ),
     // (layout_id, values)
     AppState(u8, Vec<Value>),
+    Version { major: u8, minor: u8, patch: u8 },
 }

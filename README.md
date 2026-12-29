@@ -84,11 +84,13 @@ Preset files contain the global config and layout in human-readable JSON, so you
 
 ## How it works
 
-The Faderpunk exposes a vendor-class USB interface that speaks the same protocol as the web configurator:
+The Faderpunk is a class-compliant USB-MIDI device. The config protocol runs as SysEx on its second MIDI port ("Faderpunk Config"), the same way the web configurator talks to it:
 
 - **Serialization**: [postcard](https://docs.rs/postcard) (compact binary format)
-- **Framing**: [COBS](https://en.wikipedia.org/wiki/Consistent_Overhead_Byte_Stuffing) encoding with `0x00` delimiter
-- **Wire format**: `[2-byte big-endian payload length][postcard payload]` -> COBS encode -> `[0x00]`
+- **Framing**: SysEx with header `7D 46 50 01`, payload 7-bit packed (each 7 bytes become 8)
+- **Wire format**: `F0 7D 46 50 01` + pack7(`[2-byte big-endian payload length][postcard payload]`) + `F7`
+
+On macOS, if only one "Faderpunk" MIDI port shows up after a firmware update, unplug the device, delete it in Audio MIDI Setup → MIDI Studio, and plug it back in.
 
 The protocol types in `src/protocol.rs` mirror the firmware's `libfp` crate. They must stay in sync with the firmware — same enum variant order, same field order, same types.
 
@@ -121,13 +123,13 @@ The fish completions include dynamic device-aware completions — tab-completing
 src/
 ├── main.rs       # CLI entry point (clap commands)
 ├── protocol.rs   # Protocol types mirroring libfp
-├── usb.rs        # USB transport (nusb + COBS framing)
+├── transport.rs  # MIDI SysEx transport (midir)
 └── display.rs    # Colored terminal output and fader visualization
 ```
 
 ## Requirements
 
-- Faderpunk firmware v1.8.0+
+- Faderpunk firmware v1.14.0+ (protocol types track libfp 0.10.8)
 - macOS, Linux, or Windows
 - USB connection (not Bluetooth)
 

@@ -38,7 +38,7 @@ fn style_for_color(color: &Color) -> Style {
 fn bg_style_for_color(color: &Color) -> Style {
     let (r, g, b) = color_to_rgb(color);
     // Use dark text on bright colors, light text on dark colors
-    let luminance = (r as u16 * 299 + g as u16 * 587 + b as u16 * 114) / 1000;
+    let luminance = (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000;
     let (fr, fg_, fb) = if luminance > 140 { (0, 0, 0) } else { (255, 255, 255) };
     Style::new()
         .on_color(owo_colors::Rgb(r, g, b))
@@ -66,6 +66,7 @@ fn icon_char(icon: &AppIcon) -> &'static str {
         AppIcon::NoteGrid => "\u{2637}",     // ☷ trigram (grid)
         AppIcon::KnobRound => "\u{25c9}",    // ◉ fisheye (knob)
         AppIcon::Stereo => "\u{29bf}",       // ⦿ circled bullet (stereo)
+        AppIcon::Sift => "\u{25bd}",         // ▽ funnel (sift)
     }
 }
 
@@ -132,6 +133,10 @@ fn format_aux(aux: &AuxJackMode) -> String {
         AuxJackMode::None => "─".dimmed().to_string(),
         AuxJackMode::ClockOut(div) => format!("Clock ÷{}", clock_div_value(div)),
         AuxJackMode::ResetOut => "Reset".to_string(),
+        AuxJackMode::RunGateOut => "Run gate out".to_string(),
+        AuxJackMode::RunGateIn => "Run gate in".to_string(),
+        AuxJackMode::ClockIn(ppqn) => format!("Clock in ({} ppqn)", ppqn),
+        AuxJackMode::ResetIn => "Reset in".to_string(),
     }
 }
 
@@ -223,8 +228,8 @@ pub fn print_layout(layout: &Layout, apps: Option<&[AppInfo]>) {
 
         let style = bg_style_for_color(&color);
         let label = format!("{} {}", icon_char(&icon), name);
-        let label = if label.len() > inner {
-            label[..inner].to_string()
+        let label = if label.chars().count() > inner {
+            label.chars().take(inner).collect()
         } else {
             format!("{:^width$}", label, width = inner)
         };
